@@ -9,7 +9,7 @@
 //
 // 서버 호출(투표·댓글·마감)은 예전 화면 그대로다. 껍데기만 바뀌었다.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { signIn } from "next-auth/react";
@@ -164,6 +164,8 @@ export default function VoteClient({
   const router = useRouter();
   const [votes, setVotes] = useState<AttendanceVote[]>(initialVotes);
   const [comments, setComments] = useState<VoteComment[]>(initialComments);
+  // submittingVote(state)은 다시 그려진 뒤에야 바뀌어서 더블탭의 두 번째 탭을 못 막는다 — ref 로 즉시 잠근다.
+  const voteInFlight = useRef(false);
   const [submittingVote, setSubmittingVote] = useState<{ matchId: number; response: string } | null>(
     null,
   );
@@ -242,7 +244,8 @@ export default function VoteClient({
   // ── 서버 호출 (예전 화면과 동일) ──────────────────────────
 
   const submitVote = async (matchId: number, response: string) => {
-    if (!currentUser || submittingVote) return;
+    if (!currentUser || submittingVote || voteInFlight.current) return;
+    voteInFlight.current = true;
     setSubmittingVote({ matchId, response });
     setSavedVote(null);
 
@@ -278,6 +281,7 @@ export default function VoteClient({
       setVotes(before); // 롤백
       setToast({ message: e instanceof Error ? e.message : "투표에 실패했어요.", tone: "error" });
     } finally {
+      voteInFlight.current = false;
       setSubmittingVote(null);
     }
   };

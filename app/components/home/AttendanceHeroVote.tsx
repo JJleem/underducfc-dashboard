@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Loader2 } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -28,13 +28,17 @@ export default function AttendanceHeroVote({
   const [submitting, setSubmitting] = useState<AttendanceResponse | null>(null);
   const [saved, setSaved] = useState<AttendanceResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // submitting(state)은 다시 그려진 뒤에야 바뀌어서, 그 전에 들어온 두 번째 탭(더블탭)을 못 막는다.
+  // 실제로 같은 투표가 1ms 차이로 두 번 저장된 적이 있다 — 잠금은 ref 로 즉시 건다.
+  const inFlight = useRef(false);
 
   const submit = async (response: AttendanceResponse) => {
-    if (submitting) return;
+    if (submitting || inFlight.current) return;
     if (!userName && !preview) {
       router.push("/vote");
       return;
     }
+    inFlight.current = true;
 
     const before = current;
     setCurrent(response);
@@ -43,6 +47,7 @@ export default function AttendanceHeroVote({
     setError(null);
 
     if (preview) {
+      inFlight.current = false;
       setSubmitting(null);
       setSaved(response);
       window.setTimeout(() => {
@@ -74,6 +79,7 @@ export default function AttendanceHeroVote({
       setCurrent(before);
       setError(cause instanceof Error ? cause.message : "출석 투표 저장에 실패했어요.");
     } finally {
+      inFlight.current = false;
       setSubmitting(null);
     }
   };
