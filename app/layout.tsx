@@ -8,6 +8,7 @@ import { auth } from "@/auth";
 import { ThemeProvider } from "./components/theme-provider";
 import PullToRefresh from "./components/PullToRefresh";
 import ServiceWorkerRegister from "./components/ServiceWorkerRegister";
+import ResumeRefresh from "./components/ResumeRefresh";
 import PushNotificationBanner from "./components/PushNotificationBanner";
 import PageTransition from "./components/PageTransition";
 import AppBottomNav, {
@@ -144,6 +145,7 @@ export default async function RootLayout({
           <div className="max-w-md mx-auto min-h-[100dvh] flex flex-col bg-gray-50 dark:bg-background shadow-2xl relative overflow-hidden transition-colors duration-300">
             {signedIn ? (
             <>
+            <ResumeRefresh />
             <PushNotificationBanner />
             <PullToRefresh>
             {/* 메인 컨텐츠 (Dashboard, Roster 등) */}
