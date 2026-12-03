@@ -307,6 +307,18 @@ export async function removePushSubscription(endpoint: string): Promise<void> {
   await udDelete("/api/underduck/push", { endpoint });
 }
 
+/**
+ * 라인업 알림을 보낼 차례면(예정 경기 + 1Q~4Q 저장 완료 + 아직 안 보냄) 백엔드가 '보냄'으로 표시하고
+ * 그 경기 "참석" 투표자의 구독을 돌려준다. 아니면 claimed=false. 운영진 신원으로 부른다.
+ */
+export async function claimLineupNotice(matchId: number): Promise<{
+  claimed: boolean;
+  match?: { date: string | null; opponent: string | null } | null;
+  subscriptions: { endpoint: string; p256dh: string | null; auth: string | null }[];
+}> {
+  return udPost(`/api/underduck/lineup/${matchId}/notify-claim`);
+}
+
 export async function getAllPushSubscriptions(): Promise<{ endpoint: string; p256dh: string; auth: string }[]> {
   const rows = await udGet<{ endpoint: string; p256dh: string | null; auth: string | null }[]>("/api/underduck/push");
   return rows.filter((r) => r.endpoint).map((r) => ({

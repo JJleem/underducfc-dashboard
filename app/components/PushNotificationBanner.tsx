@@ -2,9 +2,47 @@
 
 import React from "react";
 import { usePathname } from "next/navigation";
+import { useSession } from "next-auth/react";
 import { Bell, X } from "lucide-react";
 
 const STORAGE_KEY = "push_banner_dismissed";
+// 이 폰의 구독을 "누구 것"으로 등록했는지. 값 = `${endpoint}|${이름}` — 계정이 바뀌면 다시 보낸다.
+const OWNER_KEY = "push_owner_linked";
+
+/**
+ * 이미 알림을 허용한 폰이면 구독을 지금 로그인한 사람 것으로 다시 등록한다.
+ * 참석자에게만 가는 알림(라인업)은 구독의 주인을 알아야 한다. 예전 구독엔 주인 기록이 없어서,
+ * 따로 다시 허용받지 않고 앱을 열 때 조용히 채운다. 폰·계정마다 한 번.
+ */
+function useLinkPushOwner() {
+  const name = useSession().data?.user?.name ?? "";
+  React.useEffect(() => {
+    if (!name) return;
+    if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
+    if (Notification.permission !== "granted") return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const reg = await navigator.serviceWorker.ready;
+        const sub = await reg.pushManager.getSubscription();
+        if (!sub || cancelled) return;
+        const stamp = `${sub.endpoint}|${name}`;
+        if (localStorage.getItem(OWNER_KEY) === stamp) return;
+        const res = await fetch("/api/push/subscribe", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(sub.toJSON()),
+        });
+        if (res.ok) localStorage.setItem(OWNER_KEY, stamp);
+      } catch {
+        /* 다음에 앱을 열 때 다시 시도한다. */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [name]);
+}
 
 /** 지금 이 브라우저에 알림을 물어봐야 하는가. 브라우저 API만 보는 순수 판정. */
 function shouldAsk(): boolean {
@@ -18,6 +56,7 @@ function shouldAsk(): boolean {
 }
 
 export default function PushNotificationBanner() {
+  useLinkPushOwner();
   // effect 안에서 setState 하면 마운트마다 렌더가 한 번 더 돈다. 이건 "지금 브라우저가
   // 어떤 상태인가"를 읽는 일이라 외부 저장소를 읽는 것과 같다 — useUnseen 과 같은 방식.
   // 서버 스냅샷은 false 라 SSR 에서는 배너가 아예 없고, 하이드레이션 후에 판정된다.
