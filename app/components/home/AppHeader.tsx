@@ -10,7 +10,8 @@ import type { CSSProperties } from "react";
 import { useEffect, useState } from "react";
 import { useTheme } from "next-themes";
 import { signIn, signOut, useSession } from "next-auth/react";
-import { ChevronDown, Images, LogIn, LogOut, Moon, Sun, User } from "lucide-react";
+import { CalendarPlus, ChevronDown, Images, LogIn, LogOut, Moon, Pencil, Sun, User } from "lucide-react";
+import dynamic from "next/dynamic";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -19,9 +20,13 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
-import NewMatchButton from "./NewMatchButton";
+import NoticeEditor from "./NoticeEditor";
+import { HeaderNews, type HomeNotice } from "./HeaderNews";
 import { MATCHDAY_GALLERY_SEEN_KEY } from "../../lib/matchday-gallery";
 import { openingCountdown, seasonAccent, seasonLabel } from "../../lib/seasons";
+
+// 경기 편집기는 운영진이 눌렀을 때만 필요하다(달력 포함).
+const MatchEditor = dynamic(() => import("./MatchEditor"), { ssr: false });
 
 /**
  * 로고 옆 시즌 표기. "25-26" 에서 **뒷자리만** 그 시즌 대표색으로 칠한다
@@ -83,14 +88,22 @@ function OpeningCountdown() {
 export default function AppHeader({
   seasonId,
   newMatchRoster,
+  notice,
+  loungeStamp,
 }: {
   /** 로고 옆에 찍을 시즌. 오늘이 속한 시즌. */
   seasonId: string;
+  /** 운영진이면 경기 등록용 선수 명단. 있으면 계정 메뉴에 "운영진" 묶음이 생긴다. */
   newMatchRoster?: string[];
+  notice: HomeNotice | null;
+  loungeStamp: string;
 }) {
   const { resolvedTheme, setTheme } = useTheme();
   const { data: session } = useSession();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [newMatchOpen, setNewMatchOpen] = useState(false);
+  const [noticeEditOpen, setNoticeEditOpen] = useState(false);
+  const isAdmin = !!newMatchRoster;
   const [showGalleryNew, setShowGalleryNew] = useState(false);
   const user = session?.user;
   const name = user?.name?.trim() || "";
@@ -113,10 +126,15 @@ export default function AppHeader({
         </span>
       </span>
 
-      {/* 320px 에서도 버튼 넷(관리자)이 다 들어가야 한다. 좁으면 이름·화살표부터 접는다.
-          이름은 관리자(버튼 하나 더)면 420, 아니면 390 부터 낸다. 이름은 메뉴 안에도 있다. */}
+      {/* 320px 에서도 소식·갤러리·계정 셋이 다 들어가야 한다. 좁으면 이름·화살표부터 접는다.
+          이름은 420 부터 낸다(메뉴 안에도 있다). 운영진의 경기 등록은 계정 메뉴로 옮겨 헤더 폭을 안 먹는다. */}
       <div className="flex shrink-0 items-center gap-1 min-[360px]:gap-1.5">
-        {newMatchRoster && <NewMatchButton roster={newMatchRoster} variant="header" />}
+        <HeaderNews
+          notice={notice}
+          loungeStamp={loungeStamp}
+          isAdmin={isAdmin}
+          onEditNotice={() => setNoticeEditOpen(true)}
+        />
 
         <Link
           href="/matchday-gallery"
@@ -156,11 +174,7 @@ export default function AppHeader({
                     {name.slice(0, 1) || "U"}
                   </span>
                 )}
-                <span
-                  className={`hidden max-w-16 truncate text-xs font-semibold text-gray-700 dark:text-gray-200 ${
-                    newMatchRoster ? "min-[420px]:inline" : "min-[390px]:inline"
-                  }`}
-                >
+                <span className="hidden max-w-16 truncate text-xs font-semibold text-gray-700 min-[420px]:inline dark:text-gray-200">
                   {name || "회원"}
                 </span>
                 <ChevronDown
@@ -201,6 +215,29 @@ export default function AppHeader({
                 <span className="dark:hidden">다크 모드</span>
                 <span className="hidden dark:inline">라이트 모드</span>
               </DropdownMenuItem>
+              {isAdmin && (
+                <>
+                  <DropdownMenuSeparator className="bg-gray-100 dark:bg-white/[0.07]" />
+                  <DropdownMenuLabel className="px-2.5 pb-1 pt-1.5 text-[11px] font-bold text-gray-400">
+                    운영진
+                  </DropdownMenuLabel>
+                  {/* 메뉴가 닫히는 것과 시트가 열리는 게 겹치면 시트가 바로 닫힌다 — 한 박자 뒤에 연다. */}
+                  <DropdownMenuItem
+                    onSelect={() => setTimeout(() => setNewMatchOpen(true), 0)}
+                    className="rounded-xl px-2.5 py-2 text-xs font-bold text-gray-700 dark:text-gray-200"
+                  >
+                    <CalendarPlus width={16} height={16} strokeWidth={2} className="!text-[var(--ud-primary)]" />
+                    경기 추가
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onSelect={() => setTimeout(() => setNoticeEditOpen(true), 0)}
+                    className="rounded-xl px-2.5 py-2 text-xs font-bold text-gray-700 dark:text-gray-200"
+                  >
+                    <Pencil width={16} height={16} strokeWidth={2} className="!text-[var(--ud-primary)]" />
+                    {notice ? "공지 수정" : "공지 쓰기"}
+                  </DropdownMenuItem>
+                </>
+              )}
               <DropdownMenuItem
                 variant="destructive"
                 onSelect={async () => {
@@ -228,6 +265,26 @@ export default function AppHeader({
         )}
 
       </div>
+
+      {isAdmin && newMatchOpen && (
+        <MatchEditor mode="create" roster={newMatchRoster} onClose={() => setNewMatchOpen(false)} />
+      )}
+      {isAdmin && (
+        <NoticeEditor
+          key={notice ? `${notice.date}|${notice.title}` : "new"}
+          initial={
+            notice ?? {
+              date: new Date().toISOString().slice(0, 10),
+              title: "",
+              content: "",
+              important: false,
+              location: "",
+            }
+          }
+          open={noticeEditOpen}
+          onOpenChange={setNoticeEditOpen}
+        />
+      )}
     </header>
   );
 }

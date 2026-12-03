@@ -8,8 +8,6 @@
 
 import Link from "next/link";
 import { Suspense } from "react";
-import { koreanDate } from "../../lib/format-date";
-import { Bell, MapPin } from "lucide-react";
 import { auth } from "@/auth";
 import { isAdmin } from "../../lib/admin";
 import { getLoungeStamp } from "../../lib/lounge";
@@ -58,19 +56,17 @@ import {
   type HomeState,
 } from "../../lib/home-state";
 import HomeHero, { type HeroMatch } from "./HomeHero";
-import Disclosure from "./Disclosure";
 import MatchRow from "./MatchRow";
 import { Fragment, type CSSProperties } from "react";
 import FeedList from "./FeedList";
-import NoticeEditor from "./NoticeEditor";
 import { type MomVote as MomVoteData } from "./MomVote";
 import { type Feedback } from "./FeedbackThread";
 import MatchFeed from "./MatchFeed";
 import AppHeader from "./AppHeader";
-import LoungeEntry from "./LoungeEntry";
 import { serverTimer } from "@/app/lib/server-timing";
 import { FeedSkeleton } from "./FeedSkeleton";
 import { MatchVideoRail, RivalVideoStrip } from "./MatchVideos";
+import { NoticeNudge } from "./HeaderNews";
 import { MATCH_VIDEOS, rivalVideoSet, videoCardOf, type MatchVideoSet, type VideoCard } from "../../lib/match-videos";
 
 /** 오늘(한국 날짜) 이후 첫 토요일 + offset 일. 휴식 미리보기에만 쓴다. */
@@ -129,16 +125,6 @@ async function AfterShell({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
-async function HomeLoungeEntry({
-  stamp,
-  withTopBorder,
-}: {
-  stamp: ReturnType<typeof getLoungeStamp>;
-  withTopBorder: boolean;
-}) {
-  const { latestId, count } = await stamp;
-  return <LoungeEntry withTopBorder={withTopBorder} stamp={count ? `${latestId}:${count}` : ""} />;
-}
 
 export default async function NewHome({
   forcedState,
@@ -337,6 +323,18 @@ export default async function NewHome({
 
 
   const notice = rawNotices[1];
+  // 공지·사랑방은 헤더의 소식(🔔)으로 옮겼다. 홈 본문엔 읽지 않은 공지 한 줄만 뜬다.
+  const homeNotice = notice
+    ? {
+        date: notice[0] || "",
+        title: notice[1] || "",
+        content: notice[2] || "",
+        important: notice[3] === "Y",
+        location: notice[4] || "",
+      }
+    : null;
+  const { latestId: loungeLatest, count: loungeCount } = await loungeStamp;
+  const loungeStampValue = loungeCount ? `${loungeLatest}:${loungeCount}` : "";
   // 예정 경기도 목록에 넣는다. 원래 홈은 경기가 잡히는 순간 카드가 생겨서 경기 전에
   // 거기 댓글이 달렸다(8/8 경기에도 이미 한 개 달려 있다). 끝난 경기만 보여주면
   // 그 대화 자리가 통째로 사라진다. 히어로는 "지금 할 일", 이 줄은 "얘기하는 자리"다.
@@ -569,7 +567,15 @@ export default async function NewHome({
       </div>
       )}
 
-      <AppHeader seasonId={homeSeason} newMatchRoster={admin ? rosterNames : undefined} />
+      <AppHeader
+        seasonId={homeSeason}
+        newMatchRoster={admin ? rosterNames : undefined}
+        notice={homeNotice}
+        loungeStamp={loungeStampValue}
+      />
+
+      {/* 읽지 않은 공지가 있을 때만 — 누르면 헤더의 소식 시트가 열린다. */}
+      {!preview && <NoticeNudge notice={homeNotice} />}
 
       {failedSections.length > 0 && (
         <div role="status" className="mx-4 mt-3 flex items-center gap-3 rounded-2xl border border-amber-300/60 bg-amber-50 px-3 py-2.5 text-amber-800 dark:border-amber-300/20 dark:bg-amber-300/10 dark:text-amber-200">
@@ -627,77 +633,6 @@ export default async function NewHome({
 
       {/* 이번 주 상대와 예전에 붙은 경기 영상 — 투표 바로 아래. 처음 만나는 상대면 없다. */}
       {rivalCard && <RivalVideoStrip card={rivalCard} />}
-
-      {/* 공지 — 카드가 아니라 한 줄(규칙 03). 다만 이탈하지 않고 그 자리에서 펼친다.
-          제목만 보고 페이지를 옮겨야 내용을 읽을 수 있으면 한 뎁스가 그냥 늘어난다. */}
-      {notice && (
-        <div className="mx-4 mt-3 flex items-start gap-1 border-y border-gray-200 py-3 dark:border-white/[0.08]">
-          <div className="min-w-0 flex-1">
-          <Disclosure
-            className="text-left"
-            seenKey="notice"
-            /* 날짜·제목만 넣으면 본문만 고쳤을 때 표시가 안 뜬다 — 알림은 나가는데
-               화면은 조용한 상태가 된다. 내용까지 넣어 무엇이 바뀌든 잡히게 한다. */
-            seenStamp={`${notice[0] || ""}|${notice[1] || ""}|${notice[2] || ""}`}
-            summary={
-              <span className="flex min-w-0 flex-1 items-center gap-2">
-                <Bell width={16} height={16} strokeWidth={2} className="shrink-0 text-gray-400" />
-                <span className="min-w-0 truncate text-[12px] font-black">{notice[1] || "공지"}</span>
-                <span className="shrink-0 whitespace-nowrap text-[11px] font-bold text-gray-400">{koreanDate(notice[0] || "")}</span>
-              </span>
-            }
-          >
-            <p className="whitespace-pre-line text-[11px] font-semibold leading-[1.7] text-gray-600 dark:text-white/60">
-              {notice[2] || ""}
-            </p>
-
-            {/* 장소가 적힌 공지엔 지도가 따라온다(실제 홈과 같은 임베드).
-                펼친 자리에 같이 나오므로 뎁스는 늘지 않는다. */}
-            {notice[4] && (
-              <div className="mt-3 overflow-hidden rounded-2xl border border-gray-200 dark:border-white/10">
-                <iframe
-                  src={`https://maps.google.com/maps?q=${encodeURIComponent(notice[4])}&output=embed&hl=ko&z=15`}
-                  title={`${notice[4]} 지도`}
-                  className="h-40 w-full border-0"
-                  loading="lazy"
-                  referrerPolicy="no-referrer-when-downgrade"
-                />
-                <div className="flex items-center gap-2 bg-white px-3 py-2.5 dark:bg-[#141416]">
-                  <MapPin width={16} height={16} strokeWidth={2} className="shrink-0 text-[var(--ud-primary)]" />
-                  <span className="min-w-0 flex-1 truncate text-[12px] font-bold text-gray-700 dark:text-gray-300">
-                    {notice[4]}
-                  </span>
-                  <a
-                    href={`https://map.kakao.com/link/search/${encodeURIComponent(notice[4])}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="shrink-0 whitespace-nowrap rounded-lg bg-gray-100 px-2.5 py-1 text-[11px] font-black text-gray-500 dark:bg-white/10 dark:text-gray-400"
-                  >
-                    길찾기
-                  </a>
-                </div>
-              </div>
-            )}
-          </Disclosure>
-          </div>
-          {admin && (
-            <NoticeEditor
-              initial={{
-                date: notice[0] || "",
-                title: notice[1] || "",
-                content: notice[2] || "",
-                important: notice[3] === "Y",
-                location: notice[4] || "",
-              }}
-            />
-          )}
-        </div>
-      )}
-
-      {/* 사랑방 — 공지와 같은 결의 한 줄. 공지가 없어도 항상 보인다. */}
-      <Suspense fallback={<LoungeEntry withTopBorder={!notice} stamp="" />}>
-        <HomeLoungeEntry withTopBorder={!notice} stamp={loungeStamp} />
-      </Suspense>
 
       <MatchVideoRail cards={videoCards} />
 

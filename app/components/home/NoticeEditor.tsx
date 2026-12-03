@@ -9,11 +9,19 @@ import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from "../ui/drawer";
 
 export default function NoticeEditor({
   initial,
+  open: controlledOpen,
+  onOpenChange,
 }: {
   initial: { date: string; title: string; content: string; important: boolean; location: string };
+  /** 주면 바깥(계정 메뉴·소식 시트)이 연다. 이때는 자체 "편집" 버튼을 그리지 않는다. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
   const router = useRouter();
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const controlled = controlledOpen !== undefined;
+  const open = controlled ? controlledOpen : ownOpen;
+  const setOpen = (next: boolean) => (controlled ? onOpenChange?.(next) : setOwnOpen(next));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState(initial);
@@ -46,6 +54,7 @@ export default function NoticeEditor({
 
   return (
     <>
+      {!controlled && (
       <button
         type="button"
         onClick={() => setOpen(true)}
@@ -56,6 +65,7 @@ export default function NoticeEditor({
         <Pencil width={20} height={20} strokeWidth={2} />
         <span className="text-[11px] font-black leading-none">편집</span>
       </button>
+      )}
 
       <Drawer open={open} onOpenChange={setOpen} repositionInputs={false}>
         <DrawerContent className="max-h-[88dvh] bg-white dark:bg-[#161618]">
