@@ -1,4 +1,6 @@
-import { getLineupRows, getRosterRows, getStatsRows, getFeaturedRows } from "../../lib/backend";
+import { getLineupRows, getRosterRows, getStatsRows, getFeaturedRows, getFeedbackRows } from "../../lib/backend";
+import { MATCH_VIDEOS, videoCardOf } from "../../lib/match-videos";
+import type { Feedback } from "../../components/home/FeedbackThread";
 import { getMatchesRows } from "../../lib/matches-backend";
 import { LineupData, MatchData } from "../../lib/match-types";
 import MatchDetailClient from "./MatchDetailClient";
@@ -28,17 +30,28 @@ export default async function MatchDetailPage({
   // 배열 index = matchId, 0번째는 헤더
   const season = seasonOf(rawMatches[matchId + 1]?.[0]) ?? currentSeasonId();
 
-  const [rawLineupsResult, rawRosterResult, rawStatsResult, rawFeaturedResult] = await Promise.allSettled([
+  const [rawLineupsResult, rawRosterResult, rawStatsResult, rawFeaturedResult, rawFeedbackResult] = await Promise.allSettled([
     getLineupRows(),
     getRosterRows(),
     getStatsRows(season),
     getFeaturedRows(),
+    getFeedbackRows(),
   ]);
 
   const rawLineups = rawLineupsResult.status === "fulfilled" ? rawLineupsResult.value : [];
   const rawRoster = rawRosterResult.status === "fulfilled" ? rawRosterResult.value : [];
   const rawStats = rawStatsResult.status === "fulfilled" ? rawStatsResult.value : [];
   const rawFeatured = rawFeaturedResult.status === "fulfilled" ? rawFeaturedResult.value : [];
+  // 댓글 — 홈 피드 카드의 댓글과 같은 것(feedback: A=matchId B=시각 C=이름 D=내용 E=이모티콘).
+  const feedbacks: Feedback[] = (rawFeedbackResult.status === "fulfilled" ? rawFeedbackResult.value : [])
+    .slice(1)
+    .filter((r) => Number(r[0]) === matchId)
+    .map((r) => ({
+      timestamp: r[1] || "",
+      name: (r[2] || "").trim() || "익명",
+      message: r[3] || "",
+      emoticon: r[4] || null,
+    }));
 
   // 이름 → 등번호 맵 (A=등번호, B=이름)
   const rosterMap: Record<string, string> = {};
@@ -147,6 +160,7 @@ export default async function MatchDetailPage({
       : null;
   const autoReveal = reveal && age !== null && age >= 0 && age <= 3;
 
+  const videoSet = MATCH_VIDEOS.find((s) => s.matchId === match.id);
   const accent = seasonAccent(season);
   return (
     // 경기 화면은 그 경기가 치러진 시즌의 색이다(앱 기본색은 기본 시즌 색).
@@ -162,6 +176,8 @@ export default async function MatchDetailPage({
         playerStats={playerStats}
         playerTitles={playerTitles}
         reveal={reveal}
+        feedbacks={feedbacks}
+        videoCard={videoSet ? videoCardOf(videoSet, match, feedbacks.length) : null}
       />
       {autoReveal && <ResultReveal data={reveal} accent={accent.light} />}
     </div>

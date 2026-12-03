@@ -29,6 +29,9 @@ import { useSession } from "next-auth/react";
 import { ResultRevealView, type ResultRevealData } from "../../components/fx/ResultReveal";
 import MomReveal from "../../components/fx/MomReveal";
 import { pageAccent } from "../../components/fx/effects";
+import FeedbackThread, { type Feedback } from "../../components/home/FeedbackThread";
+import { QuarterVideoStrip } from "../../components/home/MatchVideos";
+import type { VideoCard } from "../../lib/match-videos";
 import {
   casualKind,
   hasScore,
@@ -50,6 +53,10 @@ interface MatchDetailClientProps {
   playerTitles?: Record<string, EarnedTitle[]>;
   /** 결과 공개 축하 화면 재료. 있으면 스코어를 눌러 다시 볼 수 있다. */
   reveal?: ResultRevealData | null;
+  /** 이 경기 댓글(홈 피드 카드와 같은 것). */
+  feedbacks?: Feedback[];
+  /** 유튜브 경기 영상. 없으면 칸이 없다. */
+  videoCard?: VideoCard | null;
 }
 
 function SoccerBall({ className = "" }: { className?: string }) {
@@ -78,6 +85,8 @@ export default function MatchDetailClient({
   playerStats,
   playerTitles = {},
   reveal = null,
+  feedbacks = [],
+  videoCard = null,
 }: MatchDetailClientProps) {
   const { data: session } = useSession();
   // 축하 화면 다시 보기 — 스코어(결과) · MOM 줄(MOM)을 누르면 연다.
@@ -275,6 +284,15 @@ export default function MatchDetailClient({
         </section>
       )}
 
+      {videoCard && (
+        <QuarterVideoStrip
+          card={videoCard}
+          className="border-b border-gray-200/70 py-4 dark:border-white/[0.07]"
+          title={<p className={sectionLabel}>경기 영상</p>}
+          meta={`${videoCard.channel} 유튜브`}
+        />
+      )}
+
       {photos.length > 0 && (
         <section className="border-b border-gray-200/70 py-4 dark:border-white/[0.07]">
           <div className="mb-3 flex items-center gap-1.5 px-4">
@@ -339,6 +357,20 @@ export default function MatchDetailClient({
             </p>
           </div>
         )}
+      </section>
+
+      {/* 댓글 — 홈 피드 카드의 댓글과 같은 스레드. 영상 시트의 "이 경기 댓글"이 여기(#comments)로 온다. */}
+      <section id="comments" className="scroll-mt-16 border-t border-gray-200/70 pt-5 dark:border-white/[0.07]">
+        <p className={`${sectionLabel} mb-2 px-4`}>댓글 {feedbacks.length > 0 ? feedbacks.length : ""}</p>
+        <div className="px-4">
+          <FeedbackThread
+            matchId={match.id}
+            initial={feedbacks}
+            userName={session?.user?.name?.trim() || undefined}
+            isAdmin={Boolean((session?.user as { isAdmin?: boolean } | undefined)?.isAdmin)}
+            collapsedCount={0}
+          />
+        </div>
       </section>
 
       {lightbox && (

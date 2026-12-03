@@ -12,6 +12,7 @@
     "check": "npm run lint -- --quiet && npm run typecheck && npm test",
     "verify:positions": "node --no-warnings scripts/verify-positions.mts",
     "gen:matchday": "node --no-warnings --env-file=.env.local scripts/gen-matchday-art.mts",
+    "gen:video-previews": "node --no-warnings scripts/gen-video-previews.mts",
     "backup:photos": "node --no-warnings --env-file=.env.local scripts/backup-photos.mts"
   },
   "dependencies": {

@@ -70,6 +70,8 @@ import AppHeader from "./AppHeader";
 import LoungeEntry from "./LoungeEntry";
 import { serverTimer } from "@/app/lib/server-timing";
 import { FeedSkeleton } from "./FeedSkeleton";
+import { MatchVideoRail, RivalVideoStrip } from "./MatchVideos";
+import { MATCH_VIDEOS, rivalVideoSet, videoCardOf, type MatchVideoSet, type VideoCard } from "../../lib/match-videos";
 
 /** 오늘(한국 날짜) 이후 첫 토요일 + offset 일. 휴식 미리보기에만 쓴다. */
 function upcomingSaturday(offset: number): string {
@@ -495,6 +497,18 @@ export default async function NewHome({
     });
   });
 
+  // ── 경기 영상. 목록(match-videos.ts)에 있어도 경기 행이 없으면 건너뛴다.
+  const matchById = new Map(matches.map((m) => [m.id, m]));
+  const toVideoCard = (set: MatchVideoSet): VideoCard | null => {
+    const m = matchById.get(set.matchId);
+    return m ? videoCardOf(set, m, (feedbackByMatch[m.id] || []).length) : null;
+  };
+  const videoCards = MATCH_VIDEOS.map(toVideoCard)
+    .filter((c): c is VideoCard => !!c)
+    .sort((a, b) => (matchById.get(b.matchId)?.date ?? "").localeCompare(matchById.get(a.matchId)?.date ?? ""));
+  const rivalSet = heroNext ? rivalVideoSet(heroNext, matches) : null;
+  const rivalCard = rivalSet ? toVideoCard(rivalSet) : null;
+
   timer.done();
   return (
     <main className="relative mx-auto min-h-dvh max-w-md bg-gray-50 text-gray-900 dark:bg-background dark:text-zinc-100">
@@ -611,6 +625,9 @@ export default async function NewHome({
       />
       </div>
 
+      {/* 이번 주 상대와 예전에 붙은 경기 영상 — 투표 바로 아래. 처음 만나는 상대면 없다. */}
+      {rivalCard && <RivalVideoStrip card={rivalCard} />}
+
       {/* 공지 — 카드가 아니라 한 줄(규칙 03). 다만 이탈하지 않고 그 자리에서 펼친다.
           제목만 보고 페이지를 옮겨야 내용을 읽을 수 있으면 한 뎁스가 그냥 늘어난다. */}
       {notice && (
@@ -681,6 +698,8 @@ export default async function NewHome({
       <Suspense fallback={<LoungeEntry withTopBorder={!notice} stamp="" />}>
         <HomeLoungeEntry withTopBorder={!notice} stamp={loungeStamp} />
       </Suspense>
+
+      <MatchVideoRail cards={videoCards} />
 
       {/* 피드는 히어로(투표·다음 경기)보다 한 박자 늦게 그린다. 경기 수십 개를 담느라
           서버 렌더의 대부분(측정상 ~0.5초)이 여기서 나가는데, 같이 그리면 첫 화면도 그만큼 기다린다. */}
