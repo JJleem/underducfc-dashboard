@@ -69,6 +69,7 @@ import MatchFeed from "./MatchFeed";
 import AppHeader from "./AppHeader";
 import LoungeEntry from "./LoungeEntry";
 import { serverTimer } from "@/app/lib/server-timing";
+import { FeedSkeleton } from "./FeedSkeleton";
 
 /** 오늘(한국 날짜) 이후 첫 토요일 + offset 일. 휴식 미리보기에만 쓴다. */
 function upcomingSaturday(offset: number): string {
@@ -114,6 +115,16 @@ function toMatch(row: string[], id: number): MatchRecord {
     weather: row[13] || "",
     attendanceStatus: isVoteClosed(row[0] || "", row[14]) ? "마감" : "진행중",
   };
+}
+
+/**
+ * 자식을 한 박자(매크로태스크) 늦게 내놓는다. 그 사이 서버는 위쪽을 먼저 흘려보내고,
+ * 자식(클라이언트 컴포넌트 props 직렬화 포함)은 그다음에 그린다.
+ * 서버 컴포넌트의 children 은 반환될 때 비로소 그려지므로 JSX 를 미리 만들어 넘겨도 된다.
+ */
+async function AfterShell({ children }: { children: React.ReactNode }) {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  return <>{children}</>;
 }
 
 async function HomeLoungeEntry({
@@ -671,6 +682,17 @@ export default async function NewHome({
         <HomeLoungeEntry withTopBorder={!notice} stamp={loungeStamp} />
       </Suspense>
 
+      {/* 피드는 히어로(투표·다음 경기)보다 한 박자 늦게 그린다. 경기 수십 개를 담느라
+          서버 렌더의 대부분(측정상 ~0.5초)이 여기서 나가는데, 같이 그리면 첫 화면도 그만큼 기다린다. */}
+      <Suspense
+        fallback={
+          <section className="pb-6 pt-2">
+            <FeedSkeleton goals />
+            <FeedSkeleton />
+          </section>
+        }
+      >
+      <AfterShell>
       <section className={layout === "feed" ? "pb-6 pt-2" : "px-4 pb-6 pt-4"}>
         {/* 시즌이 둘 이상 정의돼 있으면 항상 낸다.
             "경기가 쌓인 시즌이 2개 이상일 때만" 으로 뒀더니, 개막 전에는 셀렉터가
@@ -759,6 +781,8 @@ export default async function NewHome({
         </div>
 
       </section>
+      </AfterShell>
+      </Suspense>
     </main>
   );
 }
