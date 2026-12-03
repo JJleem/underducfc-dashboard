@@ -68,6 +68,7 @@ import { type Feedback } from "./FeedbackThread";
 import MatchFeed from "./MatchFeed";
 import AppHeader from "./AppHeader";
 import LoungeEntry from "./LoungeEntry";
+import { serverTimer } from "@/app/lib/server-timing";
 
 /** 오늘(한국 날짜) 이후 첫 토요일 + offset 일. 휴식 미리보기에만 쓴다. */
 function upcomingSaturday(offset: number): string {
@@ -155,7 +156,9 @@ export default async function NewHome({
   // 둘은 전제가 반대라 섞으면 어느 쪽도 아니게 된다. 그래서 통째로 갈아 끼운다.
   // 인스타 피드로 확정. list 는 미리보기에서 예전 안과 비교할 때만 쓴다.
   const layout: "list" | "feed" = list === "list" ? "list" : "feed";
+  const timer = serverTimer("home");
   const session = await auth();
+  timer.mark("auth");
   const kakaoId = (session?.user as { kakaoId?: string } | undefined)?.kakaoId ?? "";
   const userName = session?.user?.name?.trim() || undefined;
   const admin = isAdmin(session?.user);
@@ -175,30 +178,31 @@ export default async function NewHome({
   const loungeStamp = getLoungeStamp().catch(() => ({ latestId: 0, count: 0 }));
   const [rawMatches, rawVotes, rawNotices, rawLineups, rawRoster, rawFeedback, rawStats, rawMomVotes, rawFeatured, myLikedMatchIds, teamTitleData] =
     await Promise.all([
-      getMatchesRows(),
-      optionalRows("출석", getAttendanceVoteRows()),
-      optionalRows("공지", getNoticeRows()),
-      optionalRows("라인업", getLineupRows()),
-      optionalRows("선수 명단", getRosterRows()),
-      optionalRows("피드백", getFeedbackRows()),
+      timer.track("matches", getMatchesRows()),
+      optionalRows("출석", timer.track("attendance", getAttendanceVoteRows())),
+      optionalRows("공지", timer.track("notice", getNoticeRows())),
+      optionalRows("라인업", timer.track("lineup", getLineupRows())),
+      optionalRows("선수 명단", timer.track("roster", getRosterRows())),
+      optionalRows("피드백", timer.track("feedback", getFeedbackRows())),
       // 홈이 말하는 "시즌"은 진행 중인 시즌이다. 스토리라인의 득점왕·도움왕도
       // /stats 순위(기본값 = 현재 시즌)와 같은 모집단이어야 어긋나지 않는다.
-      optionalRows("스탯", getStatsRows(homeSeason)),
-      optionalRows("MOM 투표", getMomVoteRows()),
-      optionalRows("칭호", getFeaturedRows()),
+      optionalRows("스탯", timer.track("stats", getStatsRows(homeSeason))),
+      optionalRows("MOM 투표", timer.track("mom", getMomVoteRows())),
+      optionalRows("칭호", timer.track("featured", getFeaturedRows())),
       // 로그인했으면 내가 누른 좋아요를 같이 받아 온다. 실패해도 피드는 그대로 뜬다.
       kakaoId
-        ? getMyLikedMatchIds(kakaoId).catch(() => {
+        ? timer.track("likes", getMyLikedMatchIds(kakaoId)).catch(() => {
             failedSections.push("좋아요");
             return new Set<number>();
           })
         : Promise.resolve(new Set<number>()),
       // 전체 칭호 계산도 나머지 읽기와 동시에 시작해 홈의 두 번째 데이터 폭포를 없앤다.
-      getTeamTitleData(homeSeason).catch(() => {
+      timer.track("titles", getTeamTitleData(homeSeason)).catch(() => {
         failedSections.push("칭호 계산");
         return { allTitles: {}, posLineupCounts: {} };
       }),
     ]);
+  timer.mark("data");
 
   const matches = rawMatches.slice(1).map(toMatch);
 
@@ -422,6 +426,7 @@ export default async function NewHome({
     if (ids.length) featuredMap[name] = ids;
   });
   const playerTitles = await buildPlayerBadges(allTitles, featuredMap);
+  timer.mark("badges");
 
   // ── 축하 화면 재료(HomeCelebrations). 띄울지 최종 판단(이 기기에서 봤나)은 클라이언트가 한다.
   // MOM 발표는 정식 경기 + MOM 확정 + 경기 후 7일 이내만. 자체전류는 MOM 투표 자체가 없다.
@@ -479,6 +484,7 @@ export default async function NewHome({
     });
   });
 
+  timer.done();
   return (
     <main className="relative mx-auto min-h-dvh max-w-md bg-gray-50 text-gray-900 dark:bg-background dark:text-zinc-100">
       {/* 래핑이 막 공개됐으면 첫 진입 한 번만 데려간다 */}

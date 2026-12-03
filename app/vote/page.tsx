@@ -6,9 +6,12 @@ import { parseWeather } from "../lib/weather";
 import { isVoteClosed, isMatchDayOver } from "../lib/vote-deadline";
 import { buildRestPlan, isRestWeek } from "../lib/home-state";
 import VoteClient from "./VoteClient";
+import { serverTimer } from "../lib/server-timing";
 
 export default async function VotePage() {
+  const timer = serverTimer("vote");
   const session = await auth();
+  timer.mark("auth");
   const currentUser = session?.user
     ? {
         kakaoId: (session.user as { kakaoId?: string }).kakaoId ?? "",
@@ -24,13 +27,14 @@ export default async function VotePage() {
   const optional = (): string[][] => [];
   const [rawMatches, rawAttendanceVotes, rawVoteComments, rawUsers, rawRoster]: string[][][] =
     await Promise.all([
-      getMatchesRows(),
-      getAttendanceVoteRows().catch(optional),
-      getVoteCommentRows().catch(optional),
-      getUsersRows().catch(optional),
+      timer.track("matches", getMatchesRows()),
+      timer.track("attendance", getAttendanceVoteRows()).catch(optional),
+      timer.track("comments", getVoteCommentRows()).catch(optional),
+      timer.track("users", getUsersRows()).catch(optional),
       // 비활동 인원을 미투표 명단에서 빼기 위해 함께 읽는다.
-      getRosterRows().catch(optional),
+      timer.track("roster", getRosterRows()).catch(optional),
     ]);
+  timer.mark("data");
 
   const normalizeTime = (raw: string): string => {
     if (!raw) return "미정";
@@ -126,6 +130,7 @@ export default async function VotePage() {
     if (m.weatherRaw) weatherMap[m.id] = parseWeather(m.weatherRaw);
   });
 
+  timer.done();
   return (
     <VoteClient
       upcomingMatches={upcomingMatches.map((match) => {
