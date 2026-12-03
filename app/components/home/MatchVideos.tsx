@@ -202,12 +202,12 @@ export function MatchVideoRail({ cards }: { cards: VideoCard[] }) {
                 {card.videos.length === 1 ? "1쿼터" : `${card.videos.length}쿼터`}
               </span>
             </span>
-            <span className="mt-2 flex items-baseline justify-between gap-2">
+            <span className="mt-2 flex min-w-0 items-baseline gap-1.5">
               <span className="min-w-0 truncate text-[12px] font-black text-gray-900 dark:text-white">
                 vs {card.opponent}
               </span>
               <span className="shrink-0 text-[11px] font-bold tabular-nums text-gray-400 dark:text-white/50">
-                {card.dateLabel} · {card.score} <span className={resultTone(card.result)}>{card.result}</span>
+                · {card.dateLabel} · {card.score} <span className={resultTone(card.result)}>{card.result}</span>
               </span>
             </span>
           </button>
