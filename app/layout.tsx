@@ -10,6 +10,7 @@ import PullToRefresh from "./components/PullToRefresh";
 import ServiceWorkerRegister from "./components/ServiceWorkerRegister";
 import ResumeRefresh from "./components/ResumeRefresh";
 import PushNotificationBanner from "./components/PushNotificationBanner";
+import VisitTracker from "./components/VisitTracker";
 import PageTransition from "./components/PageTransition";
 import AppBottomNav, {
   AppBottomNavFallback,
@@ -146,6 +147,7 @@ export default async function RootLayout({
             {signedIn ? (
             <>
             <ResumeRefresh />
+            <VisitTracker />
             <PushNotificationBanner />
             <PullToRefresh>
             {/* 메인 컨텐츠 (Dashboard, Roster 등) */}
