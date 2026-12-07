@@ -119,52 +119,76 @@ export function QuarterVideoStrip({
 }
 
 /**
- * 카드 미리보기. 화면에 제대로 들어온 카드 하나만 무음으로 재생하고, 벗어나면 처음으로 돌려 멈춘다.
- * 포스터가 클립의 첫 프레임이라 멈춰 있던 그림이 그대로 움직이기 시작한다.
+ * 카드 미리보기. 레일 안에서 화면에 걸친 카드는 전부(첫째·둘째) 무음으로 재생한다.
+ *
+ * 회색 화면 없이 바로 움직이게 두 가지를 한다.
+ *   - 포스터를 <img> 로 깔아 둔다(클립의 첫 프레임). 영상이 아직 안 왔어도 그림은 있다.
+ *   - 레일 옆으로 반 화면 앞서 있는 카드는 미리 받아 둔다(preload). 밀어서 들어올 땐 이미 준비돼 있다.
+ * 벗어나면 멈추기만 한다 — 처음으로 돌리지 않는다(돌아오면 이어서 재생).
  * 움직임 줄이기·데이터 절약이면 재생하지 않는다(포스터만).
  */
-function PreviewClip({ clip, poster }: { clip: string; poster: string }) {
+function PreviewClip({ clip, poster, root }: { clip: string; poster: string; root: HTMLElement | null }) {
   const ref = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
     const video = ref.current;
-    if (!video) return;
+    if (!video || !root) return;
     const saveData = (navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
     if (saveData || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
-    const io = new IntersectionObserver(
+    // 미리 받기: 레일 기준 좌우로 반 화면 바깥까지.
+    const warm = new IntersectionObserver(
       ([entry]) => {
-        if (entry.isIntersecting && document.visibilityState === "visible") {
-          video.play().catch(() => {});
-        } else {
-          video.pause();
-          video.currentTime = 0;
+        if (entry.isIntersecting && video.preload !== "auto") {
+          video.preload = "auto";
+          video.load();
         }
       },
-      { threshold: 0.6 },
+      { root, rootMargin: "0px 60%" },
     );
-    io.observe(video);
-    return () => io.disconnect();
-  }, []);
+    // 재생: 조금이라도(카드의 15%) 보이면.
+    const play = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting && document.visibilityState === "visible") video.play().catch(() => {});
+        else video.pause();
+      },
+      { root, threshold: 0.15 },
+    );
+    warm.observe(video);
+    play.observe(video);
+    return () => {
+      warm.disconnect();
+      play.disconnect();
+    };
+  }, [root]);
 
   return (
-    <video
-      ref={ref}
-      src={clip}
-      poster={poster}
-      muted
-      playsInline
-      loop
-      preload="none"
-      disablePictureInPicture
-      aria-hidden
-      className="h-full w-full object-cover"
-    />
+    <>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={poster} alt="" decoding="async" className="absolute inset-0 h-full w-full object-cover" />
+      <video
+        ref={ref}
+        src={clip}
+        muted
+        playsInline
+        loop
+        preload="none"
+        disablePictureInPicture
+        aria-hidden
+        className="absolute inset-0 h-full w-full object-cover"
+      />
+    </>
   );
 }
 
+/** 끊김 없는 필름 띠 — 카드 사이 간격·둥근 모서리 없이 화면 끝에서 끝까지 잇는다. */
+const FILM =
+  "flex overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
+
 export function MatchVideoRail({ cards }: { cards: VideoCard[] }) {
   const { open, sheet } = useVideoSheet();
+  // 미리보기들이 이 레일을 기준으로 "보이는지"를 잰다(화면 기준이면 옆으로 미리 받기가 안 된다).
+  const [rail, setRail] = useState<HTMLDivElement | null>(null);
   if (cards.length === 0) return null;
   return (
     <section className="mt-5" aria-label="경기 영상">
@@ -172,25 +196,24 @@ export function MatchVideoRail({ cards }: { cards: VideoCard[] }) {
         <p className="app-section-label text-[11px]">경기 영상</p>
         <p className="text-[11px] font-bold text-gray-400 dark:text-white/50">{cards.length}경기</p>
       </div>
-      <div className={RAIL}>
+      <div ref={setRail} className={FILM}>
         {cards.map((card) => (
           <button
             key={card.matchId}
             type="button"
             onClick={() => open(card, card.videos[0].quarter)}
-            className="w-[78%] max-w-[320px] shrink-0 snap-start text-left active:opacity-80"
+            className="w-[78%] max-w-[320px] shrink-0 text-left active:opacity-80"
           >
-            <span className="relative block aspect-video overflow-hidden rounded-2xl bg-gray-200 dark:bg-white/10">
+            <span className="relative block aspect-video overflow-hidden bg-gray-900">
               {card.preview ? (
-                <PreviewClip clip={card.preview.clip} poster={card.preview.poster} />
+                <PreviewClip clip={card.preview.clip} poster={card.preview.poster} root={rail} />
               ) : (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={youtubeThumbUrl(card.videos[0].id, "hq")}
                   alt=""
-                  loading="lazy"
                   decoding="async"
-                  className="h-full w-full object-cover"
+                  className="absolute inset-0 h-full w-full object-cover"
                 />
               )}
               <span className="absolute inset-0 flex items-center justify-center bg-gradient-to-t from-black/45 via-transparent to-transparent">
@@ -202,7 +225,7 @@ export function MatchVideoRail({ cards }: { cards: VideoCard[] }) {
                 {card.videos.length === 1 ? "1쿼터" : `${card.videos.length}쿼터`}
               </span>
             </span>
-            <span className="mt-2 flex min-w-0 items-baseline gap-1.5">
+            <span className="mt-2 flex min-w-0 items-baseline gap-1.5 px-3">
               <span className="min-w-0 truncate text-[12px] font-black text-gray-900 dark:text-white">
                 vs {card.opponent}
               </span>

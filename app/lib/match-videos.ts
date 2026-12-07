@@ -19,7 +19,7 @@ export interface MatchVideoSet {
   channel: string;
   videos: MatchVideo[];
   /**
-   * 카드 미리보기로 쓸 4초 장면. 적은 뒤 `npm run gen:video-previews` 를 돌려야 파일이 생긴다
+   * 카드 미리보기로 쓸 8초 장면. 적은 뒤 `npm run gen:video-previews` 를 돌려야 파일이 생긴다
    * (public/videos/previews/<matchId>.mp4·jpg). 없으면 유튜브 썸네일만 보인다.
    */
   preview?: {
@@ -142,7 +142,7 @@ export interface VideoCard {
   videos: MatchVideo[];
   /** 그 경기 댓글 수 — 영상 댓글을 따로 두지 않고 경기 댓글로 보낸다. */
   comments: number;
-  /** 4초 미리보기 클립과 그 첫 프레임(포스터). 없으면 유튜브 썸네일. */
+  /** 8초 미리보기 클립과 그 첫 프레임(포스터). 없으면 유튜브 썸네일. */
   preview: { clip: string; poster: string } | null;
 }
 

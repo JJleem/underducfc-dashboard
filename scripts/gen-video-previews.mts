@@ -1,12 +1,12 @@
 // scripts/gen-video-previews.mts
 //
-// 홈 "경기 영상" 카드의 미리보기 클립(4초, 무음)과 그 첫 프레임 포스터를 만든다.
+// 홈 "경기 영상" 카드의 미리보기 클립(8초, 무음)과 그 첫 프레임 포스터를 만든다.
 //
 //   npm run gen:video-previews            # 없는 것만
 //   npm run gen:video-previews -- --force # 전부 다시
 //
 // app/lib/match-videos.ts 에서 preview 가 적힌 경기만 대상이다.
-//   preview: { quarter: 2, at: "7:23" }  → 2쿼터 영상 7분 23초부터 4초
+//   preview: { quarter: 2, at: "7:23" }  → 2쿼터 영상 7분 23초부터 8초
 // 결과: public/videos/previews/<matchId>.mp4 · <matchId>.jpg
 //
 // 포스터는 클립의 **첫 프레임**이다. 카드에 멈춰 있던 그림이 그대로 움직이기 시작하게 하려고
@@ -21,7 +21,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MATCH_VIDEOS } from "../app/lib/match-videos.ts";
 
-const CLIP_SECONDS = 4;
+const CLIP_SECONDS = 8;
 const OUT_DIR = join(process.cwd(), "public", "videos", "previews");
 const CACHE_DIR = join(tmpdir(), "ud-video-previews");
 const force = process.argv.includes("--force");
