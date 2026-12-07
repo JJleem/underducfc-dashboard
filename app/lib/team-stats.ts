@@ -117,6 +117,9 @@ export interface Duo {
   count: number;
 }
 
+/** 한 사람이 아닌 이름 — 게스트는 여러 명이 같이 쓰는 이름이고, 자책골·OG 는 사람이 아니다. */
+const NOT_A_PLAYER = /^(OG|자책골|게스트)$/i;
+
 /** 득점자 + 어시스트 조합. 순서는 무관하게 합산하고, 2회 이상만 듀오로 본다. */
 export function bestDuos(matches: StatMatch[], min = 2, limit = 5): Duo[] {
   const map: Record<string, Duo> = {};
@@ -126,7 +129,7 @@ export function bestDuos(matches: StatMatch[], min = 2, limit = 5): Duo[] {
     scorers.forEach((scorer, i) => {
       const assister = assisters[i] || "";
       if (!scorer || !assister || scorer === assister) return;
-      if (scorer === "자책골" || assister === "자책골") return;
+      if (NOT_A_PLAYER.test(scorer) || NOT_A_PLAYER.test(assister)) return;
       const [a, b] = [scorer, assister].sort((x, y) => x.localeCompare(y, "ko"));
       const e = (map[`${a}|${b}`] ||= { a, b, count: 0 });
       e.count++;
