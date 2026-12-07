@@ -36,6 +36,17 @@ export function previewFiles(set: MatchVideoSet): { clip: string; poster: string
 
 export const MATCH_VIDEOS: MatchVideoSet[] = [
   {
+    matchId: 41, // 2026-12-05 FC891 3:7 (고척돔)
+    channel: "FC 891",
+    preview: { quarter: 1, at: "11:40" }, // 카메라 앞 몸싸움 — 골 시각 미확인
+    videos: [
+      { quarter: 1, id: "-b2HqpkEYZ0", length: "24:20" },
+      { quarter: 2, id: "DNbQPcWtV6E", length: "21:00" },
+      { quarter: 3, id: "fOH2eobKyRs", length: "21:50" },
+      { quarter: 4, id: "MTugeOSKyrw", length: "21:32" },
+    ],
+  },
+  {
     matchId: 38, // 2026-11-14 화랑fc 3:2
     channel: "FC화랑",
     preview: { quarter: 2, at: "16:00" }, // 골 시각 미확인 — 공격 장면
