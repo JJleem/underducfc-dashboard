@@ -29,6 +29,8 @@ const force = process.argv.includes("--force");
 mkdirSync(OUT_DIR, { recursive: true });
 mkdirSync(CACHE_DIR, { recursive: true });
 
+// 다른 카드와 밝기를 맞춘다(평균 밝기 135~155 정도). 감마만 내리면 색이 빠져 보여 대비·채도를 살짝 올린다.
+const tone = (gamma?: number) => (gamma ? `eq=gamma=${gamma}:contrast=1.05:saturation=1.1,` : "");
 const toSeconds = (at: string) => at.split(":").reduce((s, part) => s * 60 + Number(part), 0);
 
 function source(videoId: string): string {
@@ -70,7 +72,7 @@ for (const set of MATCH_VIDEOS) {
     "-i", src,
     "-t", String(CLIP_SECONDS),
     "-an",
-    "-vf", "scale=640:-2,fps=30",
+    "-vf", tone(set.preview.gamma) + "scale=640:-2,fps=30",
     "-c:v", "libx264", "-profile:v", "main", "-pix_fmt", "yuv420p",
     "-crf", "27", "-preset", "slow",
     "-movflags", "+faststart",

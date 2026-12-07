@@ -22,7 +22,12 @@ export interface MatchVideoSet {
    * 카드 미리보기로 쓸 4초 장면. 적은 뒤 `npm run gen:video-previews` 를 돌려야 파일이 생긴다
    * (public/videos/previews/<matchId>.mp4·jpg). 없으면 유튜브 썸네일만 보인다.
    */
-  preview?: { quarter: number; at: string };
+  preview?: {
+    quarter: number;
+    at: string;
+    /** 1보다 작으면 어둡게. 흐린 날 하늘·잔디가 하얗게 떠서 다른 카드보다 튈 때 쓴다. */
+    gamma?: number;
+  };
 }
 
 /** 미리보기 파일 경로. preview 가 없으면 null. */
@@ -38,7 +43,7 @@ export const MATCH_VIDEOS: MatchVideoSet[] = [
   {
     matchId: 41, // 2026-12-05 FC891 3:7 (고척돔)
     channel: "FC 891",
-    preview: { quarter: 1, at: "11:40" }, // 카메라 앞 몸싸움 — 골 시각 미확인
+    preview: { quarter: 1, at: "11:40", gamma: 0.65 }, // 카메라 앞 몸싸움 — 골 시각 미확인. 흐린 날이라 어둡게
     videos: [
       { quarter: 1, id: "-b2HqpkEYZ0", length: "24:20" },
       { quarter: 2, id: "DNbQPcWtV6E", length: "21:00" },
