@@ -94,12 +94,11 @@ async function saveHome(cache, res) {
 }
 
 /**
- * 홈: 저장본을 최대한 빨리 띄운다.
+ * 홈: 서버가 HOME_FAST_MS 안에 답하면 새 응답, 아니면 저장본을 띄운다.
  *
- * proxy.ts 가 로그인된 응답에 x-ud-build(배포 id)를 붙인다. 응답 헤더만 오면 비교할 수 있으므로
- * 본문(백엔드 조회·렌더)을 기다리지 않고 저장본을 띄울 수 있다. 화면 갱신은 HomeFreshness 가 한다.
- *
- * 서버가 HOME_FAST_MS 안에 답하지 않으면 확인 없이 저장본을 띄운다.
+ * 저장본은 서버가 늦거나(콜드스타트·막 깨어난 네트워크) 끊겼을 때만 쓰는 비상용이다.
+ * 저장본을 띄웠으면 HomeFreshness 가 뜨자마자 최신 데이터로 바꾼다.
+ * proxy.ts 가 로그인된 응답에 x-ud-build(배포 id)를 붙인다 — 저장본이 로그인 화면이 되지 않게 거른다.
  * ⚠️ 그 저장본이 옛 빌드면 HomeFreshness 가 최신 데이터를 받는 순간 Next 가 빌드 불일치를 감지해
  *    페이지를 통째로 새로고침한다. 그 새로고침에도 저장본이 나가면 무한 반복된다(실제로 겪었다).
  *    그래서 확인 없이 띄울 때마다 BLIND_KEY 에 시각을 남기고, BLIND_COOLDOWN_MS 안의 다음 요청은
@@ -136,9 +135,10 @@ async function homeResponse(event) {
     await cache.delete('/');
     return res;
   }
-  const sameBuild = !!hit && hit.headers.get('x-ud-build') === build;
+  // 서버가 제때 답했으면 **언제나 새 응답**을 띄운다. 예전엔 같은 빌드면 저장본을 띄우고
+  // HomeFreshness 가 뒤에서 바꿨는데, 그 사이 경기 전 화면(라인업)이 떴다가 바뀌는 게 그대로 보였다.
   event.waitUntil(cache.put('/', res.clone()).catch(() => {}));
-  return sameBuild ? hit : res;
+  return res;
 }
 
 async function offlinePage() {
