@@ -23,7 +23,7 @@ async function notifyLineupIfComplete(matchId: number) {
       sendPushTo(subs, {
         title: "라인업이 나왔어요",
         body: `${when}vs ${claim.match?.opponent || "상대 미정"} — 내 쿼터와 포지션을 확인해 보세요.`,
-        url: `/matches/${matchId}`,
+        url: `/matches/${matchId}#lineup`,
       }),
     );
   } catch (e) {

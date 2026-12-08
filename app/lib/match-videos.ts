@@ -144,6 +144,8 @@ export interface VideoCard {
   comments: number;
   /** 8초 미리보기 클립과 그 첫 프레임(포스터). 없으면 유튜브 썸네일. */
   preview: { clip: string; poster: string } | null;
+  /** 그 경기 득점자(중복 없이, 골 순서). 골 장면 표시 때 고르는 후보. */
+  scorers: string[];
 }
 
 export function videoCardOf(
@@ -156,6 +158,7 @@ export function videoCardOf(
     ourScore: string | number;
     theirScore: string | number;
     result: string;
+    goals?: string;
   },
   comments: number,
 ): VideoCard {
@@ -171,6 +174,9 @@ export function videoCardOf(
     videos: set.videos,
     comments,
     preview: previewFiles(set),
+    scorers: Array.from(
+      new Set((match.goals || "").split(",").map((g) => g.trim()).filter((g) => g && !/^(OG|자책골)$/i.test(g))),
+    ),
   };
 }
 

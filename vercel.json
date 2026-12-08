@@ -7,7 +7,7 @@
     },
     {
       "path": "/api/cron/vote-reminder",
-      "schedule": "0 3 * * 3"
+      "schedule": "0 0 * * 4"
     },
     {
       "path": "/api/cron/finalize-mom",

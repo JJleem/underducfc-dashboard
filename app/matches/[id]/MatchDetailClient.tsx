@@ -322,7 +322,8 @@ export default function MatchDetailClient({
         </section>
       )}
 
-      <section className="pt-5">
+      {/* 라인업 알림을 누르면 여기(#lineup)로 온다. */}
+      <section id="lineup" className="scroll-mt-16 pt-5">
         <div className="mb-3 flex items-center justify-between px-4">
           <div>
             <p className={sectionLabel}>라인업</p>

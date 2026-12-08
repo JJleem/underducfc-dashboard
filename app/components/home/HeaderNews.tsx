@@ -44,6 +44,17 @@ export function HeaderNews({
   const [noticeUnseen, markNoticeSeen] = useUnseen("notice", notice ? noticeStamp(notice) : "");
   const [loungeUnseen, markLoungeSeen] = useUnseen("lounge", loungeStamp);
 
+  // 공지 알림을 누르고 들어오면(/?news=1) 바로 연다. 주소에서는 지워 둔다 — 새로고침·뒤로가기에 또 열리지 않게.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("news") !== "1") return;
+    url.searchParams.delete("news");
+    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+    // 첫 화면이 그려진 뒤에 연다 — 시트가 아래에서 올라오는 게 보여야 "공지 보러 왔다"가 자연스럽다.
+    const t = setTimeout(() => setOpen(true), 0);
+    return () => clearTimeout(t);
+  }, []);
+
   // 홈의 "새 공지" 한 줄이 이 시트를 연다.
   useEffect(() => {
     const onOpen = () => setOpen(true);

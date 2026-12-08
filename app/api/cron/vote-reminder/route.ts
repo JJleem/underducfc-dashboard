@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isVoteClosed } from "@/app/lib/vote-deadline";
 import { getMatchesRows } from "@/app/lib/matches-backend";
-import { sendPushToAll } from "@/app/lib/send-push";
+import { sendPushTo, type PushTarget } from "@/app/lib/send-push";
+import { udGet } from "@/app/lib/underduck";
 import { isRestWeek } from "@/app/lib/home-state";
 
 export async function GET(request: NextRequest) {
@@ -16,8 +17,10 @@ export async function GET(request: NextRequest) {
     today.setHours(0, 0, 0, 0);
 
     // 다가오는 예정 일정(야유회 제외)을 가까운 순으로
+    // matchId = rows.slice(1) 의 index. 거르기 전에 붙여 둔다.
     const upcoming = rows
       .slice(1)
+      .map((row, id) => Object.assign(row, { id }))
       .filter((row) => {
         const date = row[0];
         if (!date || (row[6] || "예정") !== "예정") return false;
@@ -43,13 +46,20 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ ok: true, skipped: "열린 투표 없음" });
     }
 
-    await sendPushToAll({
-      title: "출석 투표 마감 전이에요",
-      body: "아직 투표 안 하셨다면 잊지 말고 참석 여부 투표해주세요!",
+    // 이미 참석·불참으로 정한 사람에겐 보내지 않는다(매주 받으면 알림을 끈다).
+    // 미투표·미정, 그리고 주인을 모르는 폰(앱을 오래 안 연 사람)만 받는다.
+    const { subscriptions } = await udGet<{ subscriptions: PushTarget[] }>(
+      `/api/underduck/attendance/${openMatch.id}/reminder-targets`,
+    );
+    const [, mm, dd] = openMatch[0].split("-");
+    const day = "일월화수목금토"[new Date(`${openMatch[0]}T12:00:00Z`).getUTCDay()];
+    await sendPushTo(subscriptions, {
+      title: "아직 출석 투표 안 하셨어요",
+      body: `${Number(mm)}/${Number(dd)}(${day}) 경기 참석 여부를 알려 주세요. 미정이면 다시 한 번 확인해 주세요!`,
       url: "/vote",
     });
 
-    return NextResponse.json({ ok: true, matchDate: openMatch[0] });
+    return NextResponse.json({ ok: true, matchDate: openMatch[0], sent: subscriptions.length });
   } catch (err) {
     const message = err instanceof Error ? err.message : "알 수 없는 오류";
     console.error("[cron] vote-reminder 실패:", message);

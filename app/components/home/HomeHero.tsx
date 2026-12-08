@@ -21,6 +21,8 @@ import MomVote, { type MomVote as MomVoteData } from "./MomVote";
 import AttendanceHeroVote from "./AttendanceHeroVote";
 import HeroStateTransition from "./HeroStateTransition";
 import HeroLocationActions from "./HeroLocationActions";
+import { myQuarters, type MyQuarter } from "../../lib/my-lineup";
+import { roleColor, rolesFor, type Role } from "../../lib/positions";
 
 // 라인업 뷰어는 무겁다(html-to-image·포메이션·발표 카드). 그려질 때만 내려받는다.
 const LineupViewer = dynamic(() => import("../LineupViewer"));
@@ -301,6 +303,7 @@ export default function HomeHero({
             접기 버튼을 두지 않는다. */}
         {state !== "afterMatch" && state !== "rest" && nextMatch && lineups.length > 0 && (
           <div className="mt-4">
+            <MyLineupStrip quarters={userName ? myQuarters(lineups, userName, rolesFor) : []} />
             <LineupViewer
               match={nextMatch}
               lineups={lineups}
@@ -322,6 +325,43 @@ export default function HomeHero({
         )}
       </HeroStateTransition>
     </section>
+  );
+}
+
+/**
+ * "이번 주 내 자리" — 쿼터마다 내가 어디 서는지 한 줄. 라인업에 내 이름이 없으면(불참) 안 그린다.
+ * 포메이션 4장을 넘겨 가며 내 이름을 찾지 않아도 되게, 라인업 알림을 누르고 들어오면 이것부터 보인다.
+ */
+function MyLineupStrip({ quarters }: { quarters: MyQuarter[] }) {
+  if (quarters.length === 0) return null;
+  return (
+    <div className="mb-3 rounded-2xl border border-gray-200/80 bg-white/80 px-3 py-2.5 dark:border-white/[0.08] dark:bg-white/[0.04]">
+      <p className="text-[11px] font-black text-gray-500 dark:text-white/50">이번 주 내 자리</p>
+      <div className="mt-1.5 grid gap-1.5" style={{ gridTemplateColumns: `repeat(${quarters.length}, minmax(0, 1fr))` }}>
+        {quarters.map((q) => {
+          const playing = q.kind === "start" || q.kind === "in";
+          return (
+            <div
+              key={q.quarter}
+              className={`flex flex-col items-center rounded-xl py-1.5 ${
+                playing ? "bg-gray-900 text-white dark:bg-white dark:text-gray-900" : "bg-gray-100 text-gray-400 dark:bg-white/[0.06] dark:text-white/40"
+              }`}
+            >
+              <span className="text-[10px] font-bold opacity-70">{q.quarter === "예상" ? "예상" : q.quarter}</span>
+              <span className="flex items-center gap-1 text-[13px] font-black leading-tight">
+                {playing && q.role && (
+                  <span className="h-1.5 w-1.5 rounded-full" style={{ background: roleColor(q.role as Role) }} />
+                )}
+                {playing ? q.role ?? "출전" : q.kind === "bench" ? "대기" : "휴식"}
+              </span>
+              {(q.kind === "in" || q.subbedOut) && (
+                <span className="text-[9px] font-bold opacity-60">{q.kind === "in" ? "교체 투입" : "교체 아웃"}</span>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 

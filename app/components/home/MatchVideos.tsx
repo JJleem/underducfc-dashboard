@@ -13,7 +13,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { MessageCircle, Play } from "lucide-react";
+import { MessageCircle, Play, X } from "lucide-react";
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from "../ui/drawer";
 import { youtubeThumbUrl, type VideoCard } from "../../lib/match-videos";
 
@@ -241,6 +241,91 @@ export function MatchVideoRail({ cards }: { cards: VideoCard[] }) {
   );
 }
 
+/* ── 유튜브 플레이어 (IFrame API) ─────────────────────────────
+ * 골 장면 표시엔 "지금 몇 초인지"와 "그 초로 건너뛰기"가 필요해서 그냥 iframe 대신 API 로 띄운다.
+ * 스크립트는 시트를 처음 열 때 한 번만 받는다. */
+
+interface YTPlayer {
+  getCurrentTime(): number;
+  seekTo(sec: number, allowSeekAhead: boolean): void;
+  playVideo(): void;
+  destroy(): void;
+}
+interface YTNamespace {
+  Player: new (el: HTMLElement, opts: Record<string, unknown>) => YTPlayer;
+}
+
+let ytLoading: Promise<YTNamespace> | null = null;
+function loadYouTubeApi(): Promise<YTNamespace> {
+  const w = window as unknown as { YT?: YTNamespace; onYouTubeIframeAPIReady?: () => void };
+  if (w.YT?.Player) return Promise.resolve(w.YT);
+  if (ytLoading) return ytLoading;
+  ytLoading = new Promise((resolve) => {
+    const prev = w.onYouTubeIframeAPIReady;
+    w.onYouTubeIframeAPIReady = () => {
+      prev?.();
+      resolve(w.YT!);
+    };
+    const tag = document.createElement("script");
+    tag.src = "https://www.youtube.com/iframe_api";
+    tag.async = true;
+    document.head.appendChild(tag);
+  });
+  return ytLoading;
+}
+
+/** 영상 하나. 바뀌면(key) 새로 만든다. start 초부터 재생. */
+function YouTubePlayer({
+  videoId,
+  start,
+  onPlayer,
+}: {
+  videoId: string;
+  start: number;
+  onPlayer: (p: YTPlayer | null) => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let player: YTPlayer | null = null;
+    let cancelled = false;
+    loadYouTubeApi().then((YT) => {
+      if (cancelled || !ref.current) return;
+      player = new YT.Player(ref.current, {
+        host: "https://www.youtube-nocookie.com",
+        videoId,
+        width: "100%",
+        height: "100%",
+        playerVars: { playsinline: 1, rel: 0, modestbranding: 1, start: Math.floor(start), autoplay: start > 0 ? 1 : 0 },
+        events: { onReady: () => !cancelled && onPlayer(player) },
+      });
+    });
+    return () => {
+      cancelled = true;
+      onPlayer(null);
+      player?.destroy();
+    };
+    // start 는 처음 만들 때만 쓴다. 이후 이동은 seekTo 로.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [videoId]);
+  return (
+    <div className="h-full w-full [&>iframe]:h-full [&>iframe]:w-full">
+      <div ref={ref} />
+    </div>
+  );
+}
+
+interface VideoMark {
+  id: number;
+  video_id: string;
+  at_sec: number;
+  scorer: string | null;
+  mine: boolean;
+}
+
+/** 표시 시각보다 이만큼 앞에서 튼다 — 골 직전 장면부터 봐야 골이 보인다. */
+const LEAD_SEC = 8;
+const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
+
 function VideoSheet({
   card,
   quarter,
@@ -253,76 +338,230 @@ function VideoSheet({
   onClose: () => void;
 }) {
   const video = card?.videos.find((v) => v.quarter === quarter) ?? card?.videos[0];
+  const playerRef = useRef<YTPlayer | null>(null);
+  const [marks, setMarks] = useState<VideoMark[]>([]);
+  // 다른 쿼터의 골을 누르면 그 쿼터로 바꾸고 이 초부터 튼다.
+  const [startAt, setStartAt] = useState(0);
+  // "골!" 을 누른 뒤 득점자를 고르는 중인 시각
+  const [picking, setPicking] = useState<number | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const matchId = card?.matchId;
+  useEffect(() => {
+    if (matchId === undefined) return;
+    let alive = true;
+    fetch(`/api/video-marks?matchId=${matchId}`)
+      .then((r) => (r.ok ? r.json() : []))
+      .then((list: VideoMark[]) => alive && setMarks(list))
+      .catch(() => {});
+    return () => {
+      alive = false;
+      setMarks([]);
+      setPicking(null);
+      setStartAt(0);
+    };
+  }, [matchId]);
+
+  if (!card || !video) {
+    return <Drawer open={false} onOpenChange={(o) => !o && onClose()} repositionInputs={false}><DrawerContent /></Drawer>;
+  }
+
+  const quarterOf = (videoId: string) => card.videos.find((v) => v.id === videoId)?.quarter ?? 0;
+  const goals = [...marks].sort((a, b) => quarterOf(a.video_id) - quarterOf(b.video_id) || a.at_sec - b.at_sec);
+
+  const jump = (m: VideoMark) => {
+    const at = Math.max(0, m.at_sec - LEAD_SEC);
+    if (m.video_id === video.id && playerRef.current) {
+      playerRef.current.seekTo(at, true);
+      playerRef.current.playVideo();
+    } else {
+      setStartAt(at);
+      onQuarter(quarterOf(m.video_id));
+    }
+  };
+
+  const markNow = () => {
+    const t = playerRef.current?.getCurrentTime();
+    if (t === undefined) return;
+    setPicking(Math.floor(t));
+  };
+
+  const save = async (scorer: string | null) => {
+    if (picking === null || saving) return;
+    setSaving(true);
+    try {
+      const res = await fetch("/api/video-marks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ matchId: card.matchId, videoId: video.id, atSec: picking, scorer }),
+      });
+      if (res.ok) {
+        const mark: VideoMark = await res.json();
+        setMarks((list) => [...list.filter((x) => x.id !== mark.id), mark]);
+      }
+    } finally {
+      setSaving(false);
+      setPicking(null);
+    }
+  };
+
+  const remove = async (m: VideoMark) => {
+    const res = await fetch(`/api/video-marks?id=${m.id}`, { method: "DELETE" });
+    if (res.ok) setMarks((list) => list.filter((x) => x.id !== m.id));
+  };
+
   return (
-    <Drawer open={!!card} onOpenChange={(o) => !o && onClose()} repositionInputs={false}>
+    <Drawer open onOpenChange={(o) => !o && onClose()} repositionInputs={false}>
       <DrawerContent className="max-h-[88dvh] bg-white dark:bg-[#161618]">
-        {card && video && (
-          <>
-            <DrawerHeader className="pb-0">
-              <DrawerTitle className="text-[15px] font-bold text-gray-900 dark:text-white">
-                vs {card.opponent}
-              </DrawerTitle>
-              <p className="mt-0.5 truncate text-[11px] font-bold text-gray-400">
-                {card.dateLabel} · {card.location} · {card.score}{" "}
-                <span className={resultTone(card.result)}>{card.result}</span>
-              </p>
-            </DrawerHeader>
-            <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-[max(20px,env(safe-area-inset-bottom))] pt-4">
-              <div className="aspect-video overflow-hidden rounded-2xl bg-black">
-                {/* 쿼터를 바꾸면 key 가 바뀌어 플레이어를 새로 만든다. */}
-                <iframe
-                  key={video.id}
-                  src={`https://www.youtube-nocookie.com/embed/${video.id}?playsinline=1&rel=0&modestbranding=1`}
-                  title={`vs ${card.opponent} ${video.quarter}쿼터`}
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
-                  allowFullScreen
-                  className="h-full w-full border-0"
-                />
-              </div>
+        <DrawerHeader className="pb-0">
+          <DrawerTitle className="text-[15px] font-bold text-gray-900 dark:text-white">vs {card.opponent}</DrawerTitle>
+          <p className="mt-0.5 truncate text-[11px] font-bold text-gray-400">
+            {card.dateLabel} · {card.location} · {card.score} <span className={resultTone(card.result)}>{card.result}</span>
+          </p>
+        </DrawerHeader>
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-[max(20px,env(safe-area-inset-bottom))] pt-4">
+          <div className="aspect-video overflow-hidden rounded-2xl bg-black">
+            <YouTubePlayer
+              key={video.id}
+              videoId={video.id}
+              start={startAt}
+              onPlayer={(p) => {
+                playerRef.current = p;
+              }}
+            />
+          </div>
 
-              {card.videos.length > 1 && (
-                <div className="mt-3 grid grid-cols-4 gap-1.5" role="tablist" aria-label="쿼터">
-                  {card.videos.map((v) => {
-                    const on = v.id === video.id;
-                    return (
-                      <button
-                        key={v.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={on}
-                        onClick={() => onQuarter(v.quarter)}
-                        className={`flex h-11 flex-col items-center justify-center rounded-xl text-[12px] font-black transition-colors ${
-                          on
-                            ? "bg-gray-900 text-white dark:bg-white dark:text-gray-900"
-                            : "bg-gray-100 text-gray-600 dark:bg-white/[0.07] dark:text-white/70"
-                        }`}
-                      >
-                        {v.quarter}Q
-                        <span className={`text-[10px] font-bold tabular-nums ${on ? "opacity-70" : "text-gray-400 dark:text-white/40"}`}>
-                          {v.length}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
-              <div className="mt-4 flex items-center justify-between gap-3 border-t border-gray-100 pt-3 dark:border-white/[0.06]">
-                <p className="min-w-0 truncate text-[11px] font-bold text-gray-400 dark:text-white/50">
-                  영상 출처 · {card.channel} 유튜브 채널
-                </p>
-                <Link
-                  href={`/matches/${card.matchId}#comments`}
-                  onClick={onClose}
-                  className="flex shrink-0 items-center gap-1 text-[12px] font-black text-gray-700 active:opacity-60 dark:text-white/80"
-                >
-                  <MessageCircle width={14} height={14} strokeWidth={2} />
-                  {card.comments > 0 ? `이 경기 댓글 ${card.comments}` : "이 경기 댓글"} ›
-                </Link>
-              </div>
+          {card.videos.length > 1 && (
+            <div className="mt-3 grid grid-cols-4 gap-1.5" role="tablist" aria-label="쿼터">
+              {card.videos.map((v) => {
+                const on = v.id === video.id;
+                const n = marks.filter((m) => m.video_id === v.id).length;
+                return (
+                  <button
+                    key={v.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={on}
+                    onClick={() => {
+                      setStartAt(0);
+                      setPicking(null);
+                      onQuarter(v.quarter);
+                    }}
+                    className={`flex h-11 flex-col items-center justify-center rounded-xl text-[12px] font-black transition-colors ${
+                      on
+                        ? "bg-gray-900 text-white dark:bg-white dark:text-gray-900"
+                        : "bg-gray-100 text-gray-600 dark:bg-white/[0.07] dark:text-white/70"
+                    }`}
+                  >
+                    {v.quarter}Q
+                    <span className={`text-[10px] font-bold tabular-nums ${on ? "opacity-70" : "text-gray-400 dark:text-white/40"}`}>
+                      {n > 0 ? `⚽ ${n}` : v.length}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
-          </>
-        )}
+          )}
+
+          {/* 골 장면 — 누르면 골 직전부터 튼다. 다른 쿼터 골이면 그 쿼터로 넘어간다. */}
+          <div className="mt-4">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[12px] font-black text-gray-900 dark:text-white">골 장면</p>
+              {picking === null && (
+                <button
+                  type="button"
+                  onClick={markNow}
+                  className="flex min-h-9 items-center gap-1 rounded-full bg-[var(--ud-primary)] px-3 text-[12px] font-black text-white active:opacity-80"
+                >
+                  ⚽ 지금 골!
+                </button>
+              )}
+            </div>
+
+            {picking !== null && (
+              <div className="mt-2 rounded-2xl bg-gray-50 p-3 dark:bg-white/[0.05]">
+                <p className="text-[12px] font-bold text-gray-600 dark:text-white/70">
+                  {video.quarter}Q {clock(picking)} — 누가 넣었어요?
+                </p>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {card.scorers.map((name) => (
+                    <button
+                      key={name}
+                      type="button"
+                      disabled={saving}
+                      onClick={() => save(name)}
+                      className="min-h-9 rounded-full bg-white px-3 text-[12px] font-black text-gray-800 shadow-sm active:opacity-70 dark:bg-white/10 dark:text-white"
+                    >
+                      {name}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => save(null)}
+                    className="min-h-9 rounded-full bg-white px-3 text-[12px] font-bold text-gray-500 shadow-sm active:opacity-70 dark:bg-white/10 dark:text-white/60"
+                  >
+                    {card.scorers.length ? "잘 모르겠어요" : "표시만 하기"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPicking(null)}
+                    className="min-h-9 px-2 text-[12px] font-bold text-gray-400 active:opacity-60"
+                  >
+                    취소
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {goals.length > 0 ? (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {goals.map((m) => (
+                  <span key={m.id} className="flex items-center rounded-full bg-gray-100 dark:bg-white/[0.07]">
+                    <button
+                      type="button"
+                      onClick={() => jump(m)}
+                      className="flex min-h-9 items-center gap-1 pl-3 pr-2 text-[12px] font-black text-gray-800 active:opacity-60 dark:text-white/85"
+                    >
+                      ⚽ <span className="tabular-nums">{quarterOf(m.video_id)}Q {clock(m.at_sec)}</span>
+                      {m.scorer && <span className="font-bold text-gray-500 dark:text-white/55">{m.scorer}</span>}
+                    </button>
+                    {m.mine && (
+                      <button
+                        type="button"
+                        onClick={() => remove(m)}
+                        aria-label="내 골 표시 지우기"
+                        className="flex h-9 w-7 items-center justify-center text-gray-400 active:opacity-60"
+                      >
+                        <X width={12} height={12} strokeWidth={2.4} />
+                      </button>
+                    )}
+                  </span>
+                ))}
+              </div>
+            ) : (
+              picking === null && (
+                <p className="mt-1.5 text-[11px] font-bold text-gray-400 dark:text-white/45">
+                  보다가 골이 나오면 &ldquo;지금 골!&rdquo;을 눌러 주세요. 다음 사람은 바로 그 장면으로 건너뛸 수 있어요.
+                </p>
+              )
+            )}
+          </div>
+
+          <div className="mt-4 flex items-center justify-between gap-3 border-t border-gray-100 pt-3 dark:border-white/[0.06]">
+            <p className="min-w-0 truncate text-[11px] font-bold text-gray-400 dark:text-white/50">
+              영상 출처 · {card.channel} 유튜브 채널
+            </p>
+            <Link
+              href={`/matches/${card.matchId}#comments`}
+              onClick={onClose}
+              className="flex shrink-0 items-center gap-1 text-[12px] font-black text-gray-700 active:opacity-60 dark:text-white/80"
+            >
+              <MessageCircle width={14} height={14} strokeWidth={2} />
+              {card.comments > 0 ? `이 경기 댓글 ${card.comments}` : "이 경기 댓글"} ›
+            </Link>
+          </div>
+        </div>
       </DrawerContent>
     </Drawer>
   );
