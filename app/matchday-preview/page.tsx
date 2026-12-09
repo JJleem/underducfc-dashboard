@@ -19,7 +19,6 @@ const IMAGE_EXT = /\.(?:avif|jpe?g|png|webp)$/i;
 const CANDIDATE_NAME = /^(?:test|candidate)(?:\d+|[-_.].*)?$/i;
 // 채택된 다크 시리즈를 실제 카드 오버레이로 다시 확인하기 위한 목록.
 const PICKED_CANDIDATES = new Set([
-  "dark-1.webp",
   "dark-2.webp",
   "dark-3.webp",
   "dark-4.webp",

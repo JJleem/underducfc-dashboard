@@ -177,8 +177,8 @@ export const MATCHDAY_ART: readonly MatchdayArt[] = [
   { src: "/matchday/xerox-8.webp", added: "2026-08-07", soft: true }, // 금상덕
   { src: "/matchday/xerox-9.webp", added: "2026-08-07", soft: true }, // 김한별
   { src: "/matchday/xerox-10.webp", added: "2026-08-07", soft: true }, // 문대영
-  // 다크 시네마틱 단독 선수 7장. 검은 경기장 배경이라 전부 soft.
-  { src: "/matchday/dark-1.webp", added: "2026-08-10", soft: true }, // 강환국
+  // 다크 시네마틱 단독 선수 6장. 검은 경기장 배경이라 전부 soft.
+  // (dark-1은 강환국이었는데 뺐다. 번호는 나머지를 건드리지 않으려고 비워 둔다.)
   { src: "/matchday/dark-2.webp", added: "2026-08-10", soft: true }, // 공도하
   { src: "/matchday/dark-3.webp", added: "2026-08-10", soft: true }, // 김광민
   { src: "/matchday/dark-4.webp", added: "2026-08-10", soft: true }, // 김주성
