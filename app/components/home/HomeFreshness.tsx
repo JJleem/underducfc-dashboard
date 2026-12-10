@@ -12,8 +12,16 @@ const STALE_MS = 15_000;
 export default function HomeFreshness({ renderedAt }: { renderedAt: number }) {
   const router = useRouter();
   const done = useRef(false);
+  const lastRender = useRef(renderedAt);
 
   useEffect(() => {
+    if (lastRender.current !== renderedAt) {
+      lastRender.current = renderedAt;
+      if (window.location.pathname === "/" && !window.location.search) {
+        navigator.serviceWorker?.controller?.postMessage({ type: "refresh-home-snapshot" });
+      }
+    }
+
     if (done.current || Date.now() - renderedAt < STALE_MS) return;
     done.current = true;
     router.refresh();

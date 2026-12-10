@@ -15,7 +15,7 @@
 
 const SHELL_CACHE = 'udk-shell-v1';
 const ASSET_CACHE = 'udk-assets-v1';
-// 마지막으로 본 홈 화면. 앱을 켜면 이걸 먼저 띄우고 뒤에서 새로 받는다.
+// 마지막으로 본 홈 화면. 네트워크 오류나 제한 시간 초과 때만 사용한다.
 // ⚠️ 팀 데이터가 든 HTML 이다. 로그아웃 때 AppHeader 가 이 캐시를 지운다 — 이름을 바꾸면 거기도 바꾼다.
 const HOME_CACHE = 'udk-home-v1';
 const KEEP = [SHELL_CACHE, ASSET_CACHE, HOME_CACHE];
@@ -59,15 +59,9 @@ function isImmutableAsset(url) {
   return url.pathname.startsWith('/_next/static/') || url.pathname.startsWith('/fonts/');
 }
 
-// 앱을 켰을 때 서버가 이 시간 안에 답하지 않으면 저장해 둔 홈을 그냥 먼저 띄운다.
-// (서버 콜드스타트·폰이 막 깨어나 네트워크가 덜 붙은 상태에서 기다리지 않게)
-const HOME_FAST_MS = 800;
 // 문서 요청의 최대 대기. iOS 는 백그라운드에서 돌아온 직후 fetch 가 실패도 성공도 안 하고
 // 멈춰 있을 때가 있다. 제한이 없으면 HTML 이 영영 안 와서 흰 화면에 갇힌다.
 const NAV_TIMEOUT_MS = 10000;
-// "서버 확인 없이 저장본을 띄웠다" 표시. 아래 homeResponse 의 ⚠️ 참고.
-const BLIND_KEY = '/__ud-blind';
-const BLIND_COOLDOWN_MS = 60000;
 
 const TIMEOUT = Symbol('timeout');
 const FAILED = Symbol('failed');
@@ -77,67 +71,46 @@ function navFetch(event) {
   return (async () => (await event.preloadResponse) ?? (await fetch(event.request)))();
 }
 
-async function recentlyBlind(cache) {
-  const mark = await cache.match(BLIND_KEY);
-  if (!mark) return false;
-  return Date.now() - Number(await mark.text()) < BLIND_COOLDOWN_MS;
-}
-
-/** 늦게 온 홈 응답으로 저장본만 갱신한다(화면에는 이미 저장본이 나갔다). */
-async function saveHome(cache, res) {
-  if (!res.ok || res.redirected) return;
-  if (!res.headers.get('x-ud-build')) {
+async function saveHomeSnapshot(cache, response) {
+  if (response.status >= 500) return;
+  if (response.redirected || !response.ok || !response.headers.get('x-ud-build')) {
     await cache.delete('/');
     return;
   }
-  await cache.put('/', res);
+  if (response.headers.get('content-type')?.includes('text/html')) {
+    await cache.put('/', response);
+  }
 }
 
-/**
- * 홈: 서버가 HOME_FAST_MS 안에 답하면 새 응답, 아니면 저장본을 띄운다.
- *
- * 저장본은 서버가 늦거나(콜드스타트·막 깨어난 네트워크) 끊겼을 때만 쓰는 비상용이다.
- * 저장본을 띄웠으면 HomeFreshness 가 뜨자마자 최신 데이터로 바꾼다.
- * proxy.ts 가 로그인된 응답에 x-ud-build(배포 id)를 붙인다 — 저장본이 로그인 화면이 되지 않게 거른다.
- * ⚠️ 그 저장본이 옛 빌드면 HomeFreshness 가 최신 데이터를 받는 순간 Next 가 빌드 불일치를 감지해
- *    페이지를 통째로 새로고침한다. 그 새로고침에도 저장본이 나가면 무한 반복된다(실제로 겪었다).
- *    그래서 확인 없이 띄울 때마다 BLIND_KEY 에 시각을 남기고, BLIND_COOLDOWN_MS 안의 다음 요청은
- *    서버 답을 기다린다 → 배포 직후엔 새로고침이 많아야 한 번.
- *
- * 헤더가 없으면(로그인 화면) 저장본을 지운다. 예전 서비스워커가 보던 x-ud-authed 를 더 보내지 않는
- * 것도 같은 이유다 — 아직 갱신 안 된 폰의 옛 서비스워커가 저장본을 스스로 지우게 된다.
- */
+self.addEventListener('message', (event) => {
+  if (IS_LOCAL || event.data?.type !== 'refresh-home-snapshot') return;
+  event.waitUntil((async () => {
+    const cache = await caches.open(HOME_CACHE);
+    const response = await fetch('/', {
+      cache: 'no-store',
+      headers: { Accept: 'text/html' },
+      signal: AbortSignal.timeout(NAV_TIMEOUT_MS),
+    });
+    await saveHomeSnapshot(cache, response);
+  })().catch(() => {}));
+});
+
+/** 정상 연결에서는 서버 응답을 기다리고, 저장본은 네트워크 폴백으로만 쓴다. */
 async function homeResponse(event) {
   const cache = await caches.open(HOME_CACHE);
-  const hit = await cache.match('/');
-  const network = navFetch(event);
-  const canBlind = !!hit && !(await recentlyBlind(cache));
-
-  const first = await Promise.race([
-    network.catch(() => FAILED),
-    wait(canBlind ? HOME_FAST_MS : NAV_TIMEOUT_MS),
+  const res = await Promise.race([
+    navFetch(event).catch(() => FAILED),
+    wait(NAV_TIMEOUT_MS),
   ]);
 
-  if (first === TIMEOUT || first === FAILED) {
-    if (!hit) throw new Error('home unavailable');
-    if (first === TIMEOUT) {
-      await cache.put(BLIND_KEY, new Response(String(Date.now()))).catch(() => {});
-      event.waitUntil(network.then((res) => saveHome(cache, res)).catch(() => {}));
-    }
-    return hit;
-  }
-
-  const res = first;
-  if (!res.ok || res.redirected) return res.status >= 500 && hit ? hit : res;
-
-  const build = res.headers.get('x-ud-build');
-  if (!build) {
-    await cache.delete('/');
+  if (res === TIMEOUT || res === FAILED || res.status >= 500) {
+    const hit = await cache.match('/');
+    if (hit) return hit;
+    if (res === TIMEOUT || res === FAILED) throw new Error('home unavailable');
     return res;
   }
-  // 서버가 제때 답했으면 **언제나 새 응답**을 띄운다. 예전엔 같은 빌드면 저장본을 띄우고
-  // HomeFreshness 가 뒤에서 바꿨는데, 그 사이 경기 전 화면(라인업)이 떴다가 바뀌는 게 그대로 보였다.
-  event.waitUntil(cache.put('/', res.clone()).catch(() => {}));
+
+  event.waitUntil(saveHomeSnapshot(cache, res.clone()).catch(() => {}));
   return res;
 }
 
