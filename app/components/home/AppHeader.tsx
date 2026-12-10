@@ -20,7 +20,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
-import NoticeEditor from "./NoticeEditor";
+import NoticeEditor, { type NoticeMatch } from "./NoticeEditor";
 import { HeaderNews, type HomeNotice } from "./HeaderNews";
 import { MATCHDAY_GALLERY_SEEN_KEY } from "../../lib/matchday-gallery";
 import { openingCountdown, seasonAccent, seasonLabel } from "../../lib/seasons";
@@ -88,6 +88,7 @@ function OpeningCountdown() {
 export default function AppHeader({
   seasonId,
   newMatchRoster,
+  noticeMatch,
   notice,
   loungeStamp,
 }: {
@@ -95,6 +96,8 @@ export default function AppHeader({
   seasonId: string;
   /** 운영진이면 경기 등록용 선수 명단. 있으면 계정 메뉴에 "운영진" 묶음이 생긴다. */
   newMatchRoster?: string[];
+  /** 운영진이면 공지에서 같이 고칠 다음 경기. */
+  noticeMatch: NoticeMatch | null;
   notice: HomeNotice | null;
   loungeStamp: string;
 }) {
@@ -271,16 +274,17 @@ export default function AppHeader({
       )}
       {isAdmin && (
         <NoticeEditor
-          key={notice ? `${notice.date}|${notice.title}` : "new"}
+          // 경기를 다른 데서 고치면 새로 만든다 — 옛 값을 들고 있다가 공지 저장 때 되돌려 놓지 않게.
+          key={`${notice ? `${notice.date}|${notice.title}` : "new"}|${JSON.stringify(noticeMatch)}`}
           initial={
             notice ?? {
-              date: new Date().toISOString().slice(0, 10),
               title: "",
               content: "",
               important: false,
               location: "",
             }
           }
+          match={noticeMatch}
           open={noticeEditOpen}
           onOpenChange={setNoticeEditOpen}
         />

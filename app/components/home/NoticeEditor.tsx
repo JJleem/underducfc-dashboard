@@ -1,18 +1,33 @@
 "use client";
 // 관리자 — 공지 수정. 시트에 한 줄만 두는 구조라 "추가"가 아니라 항상 덮어쓴다.
-// 장소를 적으면 홈 공지에 지도가 따라 붙는다.
+// 주소를 적으면 홈 공지에 지도가 따라 붙는다.
+// 시간·상대팀·경기장은 저장할 때 다음 경기에도 같이 들어간다(경기 수정에 또 적지 않게).
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Pencil } from "lucide-react";
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from "../ui/drawer";
+import { koreanDate } from "../../lib/format-date";
+
+export interface NoticeMatch {
+  id: number;
+  date: string;
+  time: string;
+  opponent: string;
+  location: string;
+}
+
+const decided = (v: string) => (v === "미정" ? "" : v);
 
 export default function NoticeEditor({
   initial,
+  match,
   open: controlledOpen,
   onOpenChange,
 }: {
-  initial: { date: string; title: string; content: string; important: boolean; location: string };
+  initial: { title: string; content: string; important: boolean; location: string };
+  /** 같이 고칠 다음 경기. 없으면 공지만 저장한다. */
+  match: NoticeMatch | null;
   /** 주면 바깥(계정 메뉴·소식 시트)이 연다. 이때는 자체 "편집" 버튼을 그리지 않는다. */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -25,6 +40,11 @@ export default function NoticeEditor({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState(initial);
+  const [game, setGame] = useState({
+    time: decided(match?.time ?? ""),
+    opponent: decided(match?.opponent ?? ""),
+    location: decided(match?.location ?? ""),
+  });
 
   const save = async () => {
     if (!form.title.trim() || !form.content.trim()) {
@@ -37,7 +57,7 @@ export default function NoticeEditor({
       const res = await fetch("/api/notice", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
+        body: JSON.stringify(match ? { ...form, match: { id: match.id, ...game } } : form),
       });
       if (!res.ok) throw new Error((await res.json()).error || "저장 실패");
       router.refresh();
@@ -78,15 +98,6 @@ export default function NoticeEditor({
           <div className="overflow-y-auto px-5 pb-[max(20px,env(safe-area-inset-bottom))] pt-4">
             <div className="flex flex-col gap-3.5">
                 <div>
-                  <span className={label}>날짜</span>
-                  <input
-                    type="date"
-                    value={form.date}
-                    onChange={(e) => setForm((p) => ({ ...p, date: e.target.value }))}
-                    className={field}
-                  />
-                </div>
-                <div>
                   <span className={label}>제목 *</span>
                   <input
                     value={form.title}
@@ -108,17 +119,60 @@ export default function NoticeEditor({
                     className={`${field} resize-none leading-[1.7]`}
                   />
                 </div>
+                {match && (
+                  <div className="flex flex-col gap-3 rounded-2xl border border-gray-200 p-3.5 dark:border-white/10">
+                    <p className="text-[12px] font-bold text-gray-500 dark:text-white/60">
+                      {koreanDate(match.date)} 경기에도 같이 저장돼요
+                    </p>
+                    <label>
+                      <span className={label}>시작 시간</span>
+                      <input
+                        type="time"
+                        value={game.time}
+                        onChange={(e) => setGame((p) => ({ ...p, time: e.target.value }))}
+                        className={field}
+                      />
+                    </label>
+                    <label>
+                      <span className={label}>상대팀</span>
+                      <input
+                        value={game.opponent}
+                        onChange={(e) => setGame((p) => ({ ...p, opponent: e.target.value }))}
+                        placeholder="상대팀 이름"
+                        enterKeyHint="next"
+                        autoComplete="off"
+                        className={field}
+                      />
+                    </label>
+                    <label>
+                      <span className={label}>경기장</span>
+                      <input
+                        value={game.location}
+                        onChange={(e) => {
+                          const location = e.target.value;
+                          setGame((p) => ({ ...p, location }));
+                          // 구장이 바뀌면 지난 공지의 주소는 틀린 주소다. 새로 적은 주소는 두고 그것만 비운다.
+                          setForm((p) => (p.location === initial.location ? { ...p, location: "" } : p));
+                        }}
+                        placeholder="예: 숭실대 대운동장"
+                        enterKeyHint="next"
+                        autoComplete="off"
+                        className={field}
+                      />
+                    </label>
+                  </div>
+                )}
                 <div>
                   <span className={label}>
-                    장소{" "}
+                    주소{" "}
                     <span className="font-medium normal-case tracking-normal text-gray-400 dark:text-gray-600">
-                      (선택 — 구장 안내 시 지도 표시)
+                      (선택 — 적으면 공지에 지도 표시)
                     </span>
                   </span>
                   <input
                     value={form.location}
                     onChange={(e) => setForm((p) => ({ ...p, location: e.target.value }))}
-                    placeholder="예: 서울 월드컵 풋살파크"
+                    placeholder="예: 상도동 511"
                     enterKeyHint="done"
                     autoComplete="off"
                     className={field}

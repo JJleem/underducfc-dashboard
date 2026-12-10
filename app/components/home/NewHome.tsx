@@ -570,6 +570,17 @@ export default async function NewHome({
       <AppHeader
         seasonId={homeSeason}
         newMatchRoster={admin ? rosterNames : undefined}
+        noticeMatch={
+          admin && nextMatch
+            ? {
+                id: nextMatch.id,
+                date: nextMatch.date,
+                time: nextMatch.time,
+                opponent: nextMatch.opponent,
+                location: nextMatch.location,
+              }
+            : null
+        }
         notice={homeNotice}
         loungeStamp={loungeStampValue}
       />
